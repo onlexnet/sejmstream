@@ -97,6 +97,13 @@ resource "azurerm_role_assignment" "foundry_agent_project" {
   principal_id       = azapi_resource.foundry_agent_project.identity[0].principal_id
 }
 
+# Support group — allows invoking OpenAI deployments on the Foundry agents account.
+resource "azurerm_role_assignment" "foundry_agent_support_openai_user" {
+  scope                = azapi_resource.foundry_agent_account.id
+  role_definition_name = "Cognitive Services OpenAI User"
+  principal_id         = local.sejmstream_support_group_object_id
+}
+
 moved {
   from = azapi_resource.foundry_agent_account[0]
   to   = azapi_resource.foundry_agent_account
