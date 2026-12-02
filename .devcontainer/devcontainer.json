@@ -7,7 +7,7 @@
   "workspaceFolder": "/sejmstream",
   // https://containers.dev/features
   "features": {
-    "ghcr.io/devcontainers/features/node:1": {
+    "ghcr.io/devcontainers/features/node:2.1.2": {
       "version": "lts"
     },
     "ghcr.io/devcontainers/features/azure-cli:1": {},
@@ -53,7 +53,8 @@
         "databricks.neon-local-connect",
         "ms-vscode.vscode-chat-customizations-evaluations",
         "jebbs.plantuml",
-        "ms-windows-ai-studio.windows-ai-studio"
+        "ms-windows-ai-studio.windows-ai-studio",
+        "anthropic.claude-code"
       ],
       "settings": {
         "java.configuration.detectJdksAtStart": true,

@@ -45,7 +45,7 @@ class ModelTests(unittest.TestCase):
                 model.generate(Mentions, "mentions", {})
         model = self.session()
         model.client.responses.parse.side_effect = APITimeoutError(
-            request=Mock()
+            request=Mock(headers={})
         )
         with self.assertRaises(ModelError):
             model.generate(Mentions, "mentions", {})
@@ -72,8 +72,11 @@ class ModelTests(unittest.TestCase):
             ({"message": "content_filter"}, ModelError),
         ):
             model = self.session()
+            request = Mock(headers={})
             model.client.responses.parse.side_effect = BadRequestError(
-                "secret document", response=Mock(), body=body,
+                "secret document",
+                response=Mock(request=request),
+                body=body,
             )
             with self.subTest(body=body), self.assertRaises(ModelError) as caught:
                 model.generate(Mentions, "mentions", {})
