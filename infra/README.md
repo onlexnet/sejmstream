@@ -5,8 +5,10 @@ Terraform in `infra/` is configured for remote execution in the `onlexnet/sejmst
 ## Required setup
 
 1. Create the `sejmstream-dev` workspace in the `onlexnet` organization.
-2. Add the following GitHub Actions repository secret:
-   - `TF_API_TOKEN`: Terraform Cloud team or user token with access to the workspace.
+2. Create a GitHub environment named `terraform-plan`, configure required reviewers
+   and restrict access to trusted branches/users. Add `TF_PLAN_API_TOKEN` as an
+   **environment secret**, not a repository secret. Use an HCP Terraform token
+   with the minimum permissions needed for speculative plans in this workspace.
 3. In the Terraform Cloud workspace, configure Azure authentication. Remote runs cannot use a local `az login`.
 4. Add Terraform variables from `terraform.tfvars.example` as workspace variables or `TF_VAR_*` environment variables.
 
@@ -60,13 +62,50 @@ terraform plan
 terraform apply
 ```
 
-## Workflow behavior
+## Upgrade checks and workflow behavior
 
-- Pull requests run `terraform fmt`, `terraform validate`, and a remote `terraform plan`.
-- Pushes to `main` run `terraform fmt`, `terraform validate`, and a remote `terraform apply`.
-- The `Terraform Cloud` workflow can also be started manually to run either a remote `plan` or `apply`.
+The `Foundry agent` workflow checks formatting, validates the configuration and
+runs all mocked Terraform tests on Terraform 1.17.0. It also validates the
+configuration on the declared minimum, Terraform 1.8.0. The test files use newer
+mocking features, so the 1.8 initialization and validation exclude those files;
+this is not a full test of plans on 1.8. Both versions use the committed provider
+lock file. The mocked tests target resource subsets to avoid the live Key Vault
+import; they cannot check provider APIs, state migration or the entire graph.
 
-Local `terraform plan` and `terraform apply` still work, but the actual execution happens remotely in Terraform Cloud because of the `cloud` block in `providers.tf`.
+For pull requests from this repository, after those checks pass, the
+`terraform-plan` job runs a speculative, refreshed plan in the existing HCP
+workspace. The `terraform-plan` GitHub environment must be protected **before**
+adding its token: environment protection is configured in GitHub, not by this
+workflow. Approvers must trust the PR's Terraform and workflow code because a
+plan can execute provider code and access workspace credentials. Fork PRs skip
+this job and need a separate trusted review and plan. Restrict plan logs and HCP
+workspace access; plans and state can contain sensitive data. This job does not
+apply or automatically reject replacements or deletions.
+
+For each Terraform or provider upgrade:
+
+1. Change one provider at a time where practical and commit the updated
+   `.terraform.lock.hcl`. For a Terraform CLI upgrade, update the version in the
+   workflow as well and run the offline tests with that candidate.
+2. Review the HCP plan, especially deletes, replacements, imports, unknown
+   values and changes to secrets, identities and persistent resources. A
+   passing plan is not approval; require human review before applying.
+3. The HCP workspace chooses the Terraform version used for **remote**
+   execution independently of the GitHub Actions CLI version. Coordinate its
+   version change and review the plan with the intended remote version before
+   applying. Never assume an older Terraform version can read state written by
+   a newer one.
+4. Apply only after approval. Verify Function App startup, queue processing,
+   scheduler and Key Vault access, and Foundry inference. The existing Foundry
+   deployment smoke test and City extraction acceptance workflow exercise
+   parts of this path; the latter invokes the live model.
+5. Run a fresh `terraform plan -detailed-exitcode` against the HCP workspace
+   and investigate any remaining changes (exit 0 means no changes, 2 means
+   changes, and 1 means an error).
+
+The workflow does not automatically apply infrastructure. Local `terraform
+plan` and `terraform apply` execute remotely because of the `cloud` block in
+`providers.tf`.
 
 ## Location extraction model deployment
 

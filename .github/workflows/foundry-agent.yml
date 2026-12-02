@@ -47,8 +47,8 @@ jobs:
         with:
           terraform_version: '1.17.0'
 
-      - name: Check Foundry Terraform formatting
-        run: terraform fmt -check infra/foundry-agent.tf infra/tests/foundry-agent.tftest.hcl
+      - name: Check Terraform formatting
+        run: terraform fmt -check -recursive infra
 
       - name: Initialize Terraform without remote state
         run: terraform -chdir=infra init -backend=false -input=false -lockfile=readonly
@@ -56,12 +56,59 @@ jobs:
       - name: Validate Terraform
         run: terraform -chdir=infra validate -no-color
 
-      - name: Test Foundry infrastructure without Azure
-        run: terraform -chdir=infra test -filter=tests/foundry-agent.tftest.hcl -no-color
+      - name: Test infrastructure without Azure
+        run: terraform -chdir=infra test -no-color
+
+  validate-terraform-minimum:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.8.0'
+
+      # The tests use mock features introduced after Terraform 1.8.
+      - name: Initialize without remote state or newer test syntax
+        run: terraform -chdir=infra init -backend=false -input=false -lockfile=readonly -test-directory=.no-tests
+
+      - name: Validate configuration
+        run: terraform -chdir=infra validate -no-tests -no-color
+
+  terraform-plan:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: [validate, validate-terraform-minimum]
+    runs-on: ubuntu-latest
+    environment: terraform-plan
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.17.0'
+
+      - name: Initialize HCP Terraform
+        env:
+          TF_TOKEN_app_terraform_io: ${{ secrets.TF_PLAN_API_TOKEN }}
+          TF_IN_AUTOMATION: 'true'
+        run: |
+          if [[ -z "$TF_TOKEN_app_terraform_io" ]]; then
+            echo "::error::Configure TF_PLAN_API_TOKEN for the protected terraform-plan environment."
+            exit 1
+          fi
+          terraform -chdir=infra init -input=false -lockfile=readonly -no-color
+
+      - name: Plan against the existing HCP workspace
+        env:
+          TF_TOKEN_app_terraform_io: ${{ secrets.TF_PLAN_API_TOKEN }}
+          TF_IN_AUTOMATION: 'true'
+        run: terraform -chdir=infra plan -input=false -no-color
 
   deploy:
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    needs: validate
+    needs: [validate, validate-terraform-minimum]
     runs-on: ubuntu-latest
     environment: prod
     permissions:
