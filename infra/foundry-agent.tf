@@ -135,6 +135,7 @@ locals {
   foundry_agent_github_variables = {
     AZURE_AI_PROJECT_ENDPOINT      = local.foundry_agent_project_endpoint
     AZURE_AI_MODEL_DEPLOYMENT_NAME = azurerm_cognitive_deployment.foundry_agent.name
+    CITY_MODEL_ENDPOINT            = "https://${azapi_resource.foundry_agent_account.name}.openai.azure.com/openai/v1/"
   }
   foundry_agent_environment_variables = {
     for entry in flatten([

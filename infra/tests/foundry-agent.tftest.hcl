@@ -54,7 +54,7 @@ run "creates_foundry_by_default" {
       azapi_resource.foundry_agent_account.body.properties.disableLocalAuth &&
       azapi_resource.foundry_agent_project.location == azapi_resource.foundry_agent_account.location &&
       azurerm_role_assignment.foundry_agent_deployer.principal_id == data.azurerm_client_config.current.object_id &&
-      length(github_actions_environment_variable.foundry_agent) == 2 &&
+      length(github_actions_environment_variable.foundry_agent) == 3 &&
       github_actions_environment_variable.foundry_agent["prod:AZURE_AI_MODEL_DEPLOYMENT_NAME"].value == azurerm_cognitive_deployment.foundry_agent.name
     )
     error_message = "Foundry must provision the project, model, RBAC and deployment variables without an opt-in."
@@ -63,9 +63,10 @@ run "creates_foundry_by_default" {
   assert {
     condition = (
       output.foundry_agent_project_endpoint == "https://sejmstr-dev-agents-abcde.services.ai.azure.com/api/projects/sejmstream-agents" &&
-      github_actions_environment_variable.foundry_agent["prod:AZURE_AI_PROJECT_ENDPOINT"].value == output.foundry_agent_project_endpoint
+      github_actions_environment_variable.foundry_agent["prod:AZURE_AI_PROJECT_ENDPOINT"].value == output.foundry_agent_project_endpoint &&
+      github_actions_environment_variable.foundry_agent["prod:CITY_MODEL_ENDPOINT"].value == "https://sejmstr-dev-agents-abcde.openai.azure.com/openai/v1/"
     )
-    error_message = "The project endpoint must be exported to Terraform outputs and the deployment environment."
+    error_message = "The project endpoint must be exported, and the environment must receive distinct project and inference endpoints."
   }
 
   assert {
@@ -103,10 +104,11 @@ run "configures_each_deployment_environment" {
 
   assert {
     condition = (
-      length(github_actions_environment_variable.foundry_agent) == 4 &&
+      length(github_actions_environment_variable.foundry_agent) == 6 &&
       github_actions_environment_variable.foundry_agent["staging:AZURE_AI_PROJECT_ENDPOINT"].value == output.foundry_agent_project_endpoint &&
-      github_actions_environment_variable.foundry_agent["staging:AZURE_AI_MODEL_DEPLOYMENT_NAME"].value == azurerm_cognitive_deployment.foundry_agent.name
+      github_actions_environment_variable.foundry_agent["staging:AZURE_AI_MODEL_DEPLOYMENT_NAME"].value == azurerm_cognitive_deployment.foundry_agent.name &&
+      github_actions_environment_variable.foundry_agent["staging:CITY_MODEL_ENDPOINT"].value == "https://sejmstr-dev-agents-abcde.openai.azure.com/openai/v1/"
     )
-    error_message = "Every deployment environment must receive the Foundry project endpoint and model name."
+    error_message = "Every deployment environment must receive the Foundry project endpoint, inference endpoint and model name."
   }
 }

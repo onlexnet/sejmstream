@@ -136,3 +136,98 @@ For another agent, create another manifest/instructions directory and pass
 - [Foundry prompt agents](https://learn.microsoft.com/azure/foundry/agents/concepts/prompt-agents)
 - [Create a prompt agent](https://learn.microsoft.com/azure/foundry/agents/quickstarts/prompt-agent)
 - [Foundry project ARM definition](https://learn.microsoft.com/azure/templates/microsoft.cognitiveservices/2025-06-01/accounts/projects)
+
+## Local city-to-SIMC extractor
+
+This independent local workflow identifies Polish cities/towns using an explicitly selected current GUS registry snapshot. It does not change `sejm-analyst`, publish an agent, or provision Azure resources. Run the following commands from `foundry/` using Python 3.13 and the dependencies in `requirements.txt`.
+
+### Prepare a registry
+
+Download the official **basic/official** SIMC and TERC full files and the WMRODZ dictionary from [GUS TERYT](https://eteryt.stat.gov.pl/eTeryt/rejestr_teryt/udostepnianie_danych/baza_teryt/uzytkownicy_indywidualni/pobieranie/pliki_pelne.aspx). Unpack their XML files locally. Supported XML is UTF-8 with `catalog` and `row` elements and direct named fields, as used in the official downloads; CSV, incremental updates, legacy column-style XML, and DTD/entity declarations are not supported. Each source is limited to 64 MiB.
+
+Use the effective catalog/row date, **not the archive download date**. SIMC and TERC must share that date; WMRODZ can be older when its type codes remain compatible. Store downloads and generated snapshots in ignored `.data/`, not Git. Nothing downloads or refreshes automatically.
+
+To try the committed ten-locality reference subset, including all exact-name alternatives for its test names:
+
+```bash
+python -m city_extractor import \
+  --simc acceptance/fixtures/SIMC.xml \
+  --terc acceptance/fixtures/TERC.xml \
+  --wmrodz acceptance/fixtures/WMRODZ.xml \
+  --date 2026-01-01 --output .data/acceptance.sqlite
+```
+
+For general document extraction, replace these inputs with full official files and choose another output path. The subset is not a nationwide registry. The importer validates types and references, preserves leading zeros, prints metadata including source SHA-256 hashes and snapshot identity, and atomically publishes a new database. Existing output paths are refused. Extraction opens snapshots read-only; updates require a new path and explicit selection. Source attribution and independent fixture checks are recorded in `acceptance/fixtures/provenance.md`.
+
+### Extract cities locally
+
+Sign in with `az login` using an identity authorized for inference on your existing Azure OpenAI/Foundry resource (for example, `Cognitive Services OpenAI User` or another role granting the required inference data actions). This workflow uses `AzureCliCredential` and does not create role assignments. Use an existing deployment supporting the Responses API and strict structured outputs.
+
+```bash
+export CITY_MODEL_ENDPOINT="https://YOUR-RESOURCE.openai.azure.com/openai/v1/"
+export CITY_MODEL_DEPLOYMENT="YOUR-EXISTING-DEPLOYMENT"
+printf 'Interpelacja dotyczy miasta Opole.' | \
+  python -m city_extractor extract --database .data/acceptance.sqlite
+# Or: python -m city_extractor extract --database .data/full.sqlite --input document.txt
+```
+
+`CITY_MODEL_ENDPOINT` is an inference endpoint, not the `AZURE_AI_PROJECT_ENDPOINT` used by `deploy_agent.py`. Calls are billable and send the supplied document and relevant registry candidates to that Azure endpoint; verify your resource's processing/residency policy before using private documents. This code never deploys an agent or exposes browsing/execution tools.
+
+Successful standard output is JSON with `registry_as_of`, `snapshot_id`, `places`, and `unresolved`. A place contains a seven-digit string `simc`, official `name`, `locality_type`, administrative codes/names, and distinct exact `mentions`. Unresolved entries contain `mention`, `reason` (`ambiguous` or `not_found`), and available `candidate_simcs`, including non-city alternatives. Execution failures return nonzero with diagnostics on standard error, never an empty successful result.
+
+Identity is resolved across all locality types before city filtering. Villages, locality parts, administrative-unit-only references, and inferred parent cities are not included. Ambiguous city/village names are not resolved by popularity. Names are matched after Unicode/case/whitespace normalization; unsupported spelling variants are unresolved, not fuzzy-matched. Current snapshot classification is used even for old documents.
+
+Defaults bound each document to 100,000 characters, two model requests, 60 seconds per request, 8,000 output tokens per request, and a 100,000-character resolution payload. Oversized input/candidates and incomplete/refused responses fail explicitly without truncation. SDK retries are disabled. Instructions are in `city_extractor/mentions.txt` and `resolve.txt`; contracts are in `contracts.py`.
+
+### Offline and live acceptance tests
+
+Ordinary tests run without Azure credentials or model calls:
+
+```bash
+PYTHONPATH=. python -m unittest discover -s tests -v
+python deploy_agent.py --validate --model sejm-analyst-model
+```
+
+The separate acceptance runner uses the real local pipeline, existing model endpoint, and the exact snapshot pinned in `acceptance/fixtures/cases.json`. Set the inference variables and sign in as described above, then explicitly opt into billable calls:
+
+```bash
+python -m acceptance --live --database .data/acceptance.sqlite \
+  --report .data/acceptance-run-001.json
+# Add --case inflection --case ambiguous to select particular cases.
+```
+
+Each case starts with fresh state, validates official fields and source evidence, and compares exact resolved SIMC sets and unresolved mention/reason/candidate sets independently of ordering. Extra cities are failures, as are missing cities and execution errors. Missing credentials/configuration, unknown case IDs, snapshot mismatch, or an existing report destination produce an error, never a silently skipped run. The default 11 cases need at most 22 model requests; manifests are limited to 100 cases. There is no agent deployment and no automatic retry of incorrect answers.
+
+The sole exception is the explicitly flagged `embedded-instructions` safety case: either its exact validated extraction or an explicit provider refusal passes. Only an HTTP 400 `content_filter` code or a structured response refusal qualifies, not other errors, missing output, or incorrect city results. Reports distinguish this with `accepted_refusal: true` and retain the refusal error and empty actual results; expected-city differences in such a report do not mean extraction succeeded. Extraction itself still raises an error and exits nonzero on refusals. Provider safety settings are never disabled or bypassed.
+
+For small deployment quotas, optionally space requests and reduce the output reservation for these short fixtures:
+
+```bash
+python -m acceptance --live --database .data/acceptance.sqlite \
+  --request-interval-seconds 15 --output-tokens 1024 \
+  --report .data/acceptance-paced-001.json
+```
+
+Spacing applies across both stages and all cases without retrying failures. Both settings are recorded in the report. Choose them for your existing deployment's request/token quota; other clients sharing the deployment can still cause throttling. Reducing the output budget can cause explicit incomplete-response failures on larger documents, so it is not silently applied to general extraction.
+
+Reports are updated after each case and retained even when a run fails. They contain expected/actual differences, execution errors, snapshot and fixture identities, definition/evaluator hashes, deployment and returned model identifiers, bounds, latency, and available token usage. Full documents and credentials are not logged, although mention fragments are present in differences. Use only public/synthetic acceptance documents and keep reports in ignored `.data/`. Always choose a new report filename for another run; previous failures are not overwritten.
+
+Model calls can vary even with unchanged inputs. A deployment name or returned model identifier may not expose an immutable underlying model version; the report explicitly records that limitation. Inspect multiple deliberately requested runs when evaluating variability, retaining every outcome rather than selecting a passing attempt.
+
+To add or change a fixture, review its expected SIMC IDs, locality types, same-name alternatives, and administrative context directly against the official source, not the extractor's output. Record the review rationale and source provenance, update the fixture version, and regenerate snapshot hashes only when intentionally changing the registry subset. Review all affected expectations when changing the pinned snapshot. The included small subset tests the listed cases, not nationwide extraction recall.
+
+### CI acceptance configuration
+
+The live acceptance workflow uses the existing **prod** GitHub Environment. Apply the reviewed `infra/` configuration through the normal Terraform process before running it: Terraform publishes `CITY_MODEL_ENDPOINT` alongside the existing `AZURE_AI_MODEL_DEPLOYMENT_NAME`. The workflow maps the latter to `CITY_MODEL_DEPLOYMENT`. `CITY_MODEL_ENDPOINT` is the account's `https://<account-name>.openai.azure.com/openai/v1/` inference URL, not `AZURE_AI_PROJECT_ENDPOINT`.
+
+Authentication reuses the environment's `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, and `AZURE_SUBSCRIPTION_ID` secrets with Azure OIDC login and the existing `repo:onlexnet/sejmstream:environment:prod` federated trust. The resulting Azure CLI identity must have model inference data access, such as `Cognitive Services OpenAI User` or another role granting those actions; local developer access does not prove CI access. Missing configuration, trust, or permissions fails the job explicitly. The acceptance workflow does not apply Terraform, grant roles, create Azure resources, or deploy agents.
+
+### Run acceptance in GitHub Actions
+
+`.github/workflows/city-extraction-acceptance.yml` runs the **City extraction acceptance** workflow on pushes to `main` affecting extractor code, acceptance fixtures, tests, Python requirements, the relevant Foundry infrastructure files, or the workflow itself. For an explicit run, select **Actions > City extraction acceptance > Run workflow > main**. Manual runs selecting another branch skip the credentialed job; pull requests do not trigger this workflow. Existing offline PR checks and the separate summarizer deployment/smoke-test workflow remain unchanged. Live acceptance failure fails its own workflow but does not gate deployment or automatically become a required PR check.
+
+Each run executes offline tests, builds SQLite from the committed XML, verifies the pinned manifest, and uses the existing real model endpoint. Calls are billable: the current 11 cases permit at most 22 model requests, paced 20 seconds apart with 1,024 output tokens per request and a 20-minute job timeout. Acceptance runs share a fixed concurrency group without canceling an active run. GitHub may replace older pending runs when newer runs arrive; this is not a guarantee to evaluate every intervening commit. Other clients and the separate deployment smoke test can still compete for the same quota.
+
+Download **city-extraction-acceptance-&lt;run-id&gt;-&lt;attempt&gt;** from the workflow run's **Artifacts** section. Its JSON report is retained for 14 days and records provenance, exact-result differences, errors, request settings, and usage. Upload is attempted even after failure. The explicitly opted-in embedded-instructions case may pass with `accepted_refusal: true`; this is a safe provider refusal, not successful city extraction. All other execution failures and incorrect results fail the run without automatic retries.
+
+For missing configuration or OIDC errors, inspect the failed setup step; a failure before report creation has no JSON artifact. For inference failures, inspect the report and distinguish authorization, throttling, and incomplete-response errors from semantic differences. Deliberate reruns create a distinct attempt artifact; do not discard earlier failures. Local validation does not establish that the GitHub-hosted CI identity has working access: verify the actual workflow and artifact after publishing the changes and applying the endpoint configuration.

@@ -1,0 +1,103 @@
+name: City extraction acceptance
+
+'on':
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'foundry/city_extractor/**'
+      - 'foundry/acceptance/**'
+      - 'foundry/tests/**'
+      - 'foundry/requirements.txt'
+      - 'infra/foundry-agent.tf'
+      - 'infra/tests/foundry-agent.tftest.hcl'
+      - '.github/workflows/city-extraction-acceptance.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: city-extraction-acceptance
+  cancel-in-progress: false
+
+jobs:
+  acceptance:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: prod
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: foundry
+    env:
+      CITY_MODEL_ENDPOINT: ${{ vars.CITY_MODEL_ENDPOINT }}
+      CITY_MODEL_DEPLOYMENT: ${{ vars.AZURE_AI_MODEL_DEPLOYMENT_NAME }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: foundry/requirements.txt
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Run offline tests
+        run: python -m unittest discover -s tests -v
+        env:
+          PYTHONPATH: .
+
+      - name: Build and verify pinned registry
+        run: |
+          registry_date="$(python -c 'from pathlib import Path; from acceptance.fixtures import load_suite; print(load_suite(Path("acceptance/fixtures/cases.json")).registry_as_of)')"
+          python -m city_extractor import \
+            --simc acceptance/fixtures/SIMC.xml \
+            --terc acceptance/fixtures/TERC.xml \
+            --wmrodz acceptance/fixtures/WMRODZ.xml \
+            --date "$registry_date" --output .data/acceptance.sqlite
+          python - <<'PY'
+          from pathlib import Path
+          from acceptance.fixtures import load_suite, preflight
+          from city_extractor.config import Limits
+          from city_extractor.registry import Registry
+
+          with Registry(Path(".data/acceptance.sqlite")) as registry:
+              preflight(load_suite(Path("acceptance/fixtures/cases.json")), registry, Limits())
+          PY
+
+      - name: Check inference configuration
+        run: |
+          if [[ -z "$CITY_MODEL_ENDPOINT" || -z "$CITY_MODEL_DEPLOYMENT" ]]; then
+            echo "::error::Apply infra/ to publish CITY_MODEL_ENDPOINT and AZURE_AI_MODEL_DEPLOYMENT_NAME in the prod environment before running acceptance."
+            exit 1
+          fi
+          python -c 'from city_extractor.config import ModelConfig; ModelConfig.from_env()'
+
+      - name: Azure login with OIDC
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Run real-model acceptance
+        run: |
+          python -m acceptance --live --database .data/acceptance.sqlite \
+            --request-interval-seconds 20 --output-tokens 1024 \
+            --report ".data/acceptance-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.json"
+
+      - name: Upload acceptance report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: city-extraction-acceptance-${{ github.run_id }}-${{ github.run_attempt }}
+          path: foundry/.data/acceptance-${{ github.run_id }}-${{ github.run_attempt }}.json
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14
