@@ -118,17 +118,21 @@ class DailyDigestIngestionCoordinatorActorTest {
     }
 
     @Test
-    void shouldExhaustAndRequireExplicitRecoveryWithoutBypassingScheduledOwner() throws Exception {
-        var result = CoordinatorTestSupport.run(CoordinatorTestSupport.state(owned("last", 5)),
-                CoordinatorTestSupport.observation("last", CollectRuntimeStatusDTO.FAILED), CoordinatorTestSupport.request());
-        assertThat(CoordinatorTestSupport.lifecycle(result)).isEqualTo(new DailyDigestIngestionState.Exhausted("last"));
-        assertThat(result.getActionsList()).isEmpty();
+    void shouldContinueDailyRetriesWithoutBypassingScheduledOwner() throws Exception {
+        var before = Instant.now();
+        var result = CoordinatorTestSupport.run(CoordinatorTestSupport.state(owned("run-8", 8)),
+                CoordinatorTestSupport.observation("run-8", CollectRuntimeStatusDTO.FAILED),
+                CoordinatorTestSupport.request());
+        assertThat(result.getActionsCount()).isEqualTo(1);
+        var replacement = (DailyDigestIngestionState.Owned) CoordinatorTestSupport.lifecycle(result);
+        assertThat(replacement.attempt()).isEqualTo(9);
+        assertThat(replacement.scheduledStart()).isAfterOrEqualTo(before.plusSeconds(86_390));
 
-        var recovery = new CollectCoordinatorForceStartNextCommandDTO();
-        recovery.setSource("telegram-recovery");
-        var recovered = CoordinatorTestSupport.run(result.getEntityState().getValue(), recovery, recovery);
-        assertThat(recovered.getActionsCount()).isEqualTo(1);
-        assertThat(((DailyDigestIngestionState.Owned) CoordinatorTestSupport.lifecycle(recovered)).attempt()).isZero();
+        var repeated = CoordinatorTestSupport.run(result.getEntityState().getValue(),
+                CoordinatorTestSupport.observation("run-8", CollectRuntimeStatusDTO.FAILED),
+                CoordinatorTestSupport.request());
+        assertThat(repeated.getActionsList()).isEmpty();
+        assertThat(CoordinatorTestSupport.lifecycle(repeated)).isEqualTo(replacement);
     }
 
     private static DailyDigestIngestionState.Owned owned(String instanceId, int attempt) {

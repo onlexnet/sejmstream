@@ -61,29 +61,26 @@ class DailyDigestIngestionCoordinatorDeciderTest {
     }
 
     @Test
-    void shouldBackOffFiveReplacementsThenExhaust() {
-        var delays = List.of(1, 2, 4, 8, 15);
+    void shouldContinueWithDailyBackoffAfterProgressiveDelays() {
+        var delays = List.of(
+                Duration.ofMinutes(1), Duration.ofMinutes(5), Duration.ofMinutes(10), Duration.ofMinutes(30),
+                Duration.ofHours(1), Duration.ofHours(3), Duration.ofHours(6), Duration.ofHours(12),
+                Duration.ofHours(24), Duration.ofHours(24));
         for (var attempt = 0; attempt < delays.size(); attempt++) {
             var current = owned(attempt);
             var decision = decider.decide(current, new RuntimeObserved(current.instanceId(), RuntimeStatus.FAILED));
             assertThat(decision.state()).isEqualTo(current);
             assertThat(decision.effect()).isEqualTo(
-                    new Effect.StartIngestionRun("timer", attempt + 1, Duration.ofMinutes(delays.get(attempt))));
+                    new Effect.StartIngestionRun("timer", attempt + 1, delays.get(attempt)));
 
             var committedReplacement = owned(attempt + 1);
             assertUnchanged(committedReplacement, new RuntimeObserved(current.instanceId(), RuntimeStatus.FAILED));
         }
-        var exhausted = decider.decide(owned(5), new RuntimeObserved("run-5", RuntimeStatus.FAILED));
-        assertThat(exhausted.state()).isEqualTo(new DailyDigestIngestionState.Exhausted("run-5"));
-        assertThat(exhausted.effect()).isEqualTo(Effect.None.INSTANCE);
-        assertUnchanged(exhausted.state(), new RequestIngestion("timer"));
-        assertUnchanged(exhausted.state(), new RequestIngestion("http"));
-        assertUnchanged(exhausted.state(), new RuntimeObserved("run-5", RuntimeStatus.FAILED));
     }
 
     @Test
-    void shouldResetBudgetOnlyAfterConfirmedSuccess() {
-        var completed = decider.decide(owned(5), new RuntimeObserved("run-5", RuntimeStatus.COMPLETED));
+    void shouldResetBackoffOnlyAfterConfirmedSuccess() {
+        var completed = decider.decide(owned(20), new RuntimeObserved("run-20", RuntimeStatus.COMPLETED));
         assertThat(completed.state()).isEqualTo(new DailyDigestIngestionState.Idle());
         assertThat(completed.effect()).isEqualTo(Effect.None.INSTANCE);
         var next = decider.decide(completed.state(), new RequestIngestion("timer"));
@@ -91,7 +88,7 @@ class DailyDigestIngestionCoordinatorDeciderTest {
     }
 
     @Test
-    void shouldRecoverExhaustionButNeverBypassOwnedOrLegacyState() {
+    void shouldRecoverPreviouslyExhaustedStateButNeverBypassOwnedOrLegacyState() {
         var command = new ForceStartNextIngestion("telegram-recovery");
         var decision = decider.decide(new DailyDigestIngestionState.Exhausted("run-5"), command);
         assertThat(decision.effect()).isEqualTo(new Effect.StartIngestionRun("telegram-recovery", 0, Duration.ZERO));

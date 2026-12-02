@@ -9,7 +9,7 @@
 ## 2. Decisions, ownership, and retries
 
 - [ ] 2.1 Retain correlated lifecycle decisions and remove legacy-specific transitions; verify request coalescing, pending ownership, hint-only notifications, stale observations, duplicate failure idempotency, and administrative-stop recovery in `DailyDigestIngestionCoordinatorDeciderTest`.
-- [x] 2.2 Implement the 1/2/4/8/15-minute replacement policy and exhaustion in the decider, with no failure-message classification; verify all five delays, six-total-run cutoff, restart-preserved retry state, reset on success, and timer/ordinary-request rejection after exhaustion.
+- [x] 2.2 Implement recurring replacement backoff (1/5/10/30 minutes, 1/3/6/12 hours, then every 24 hours) in the decider, with no failure-message classification; verify the schedule, durable retry progress, daily continuation, reset on success, and no overlapping starts.
 - [ ] 2.3 Retain returned-ID ownership and scheduled starts, remove actor legacy migration/gating branches, and reject unsupported persisted state; verify fresh absent-state initialization, one start, retained identity, delayed ownership, and rollback of state/actions on failed operations in actor tests.
 - [x] 2.4 Preserve correlated orchestrator notifications and terminal return/throw semantics while treating notifications as reconciliation hints; run `SejmCollectOrchestratorFunctionTest` and add a focused regression if needed to prove blocking replay is not reported as failure.
 - [x] 2.5 Update `../docs/sequences/seq-collect-daily-digest.puml` to include the actor, notification hint, terminal observation, and delayed replacement ownership; verify the sequence matches the implemented decision paths without changing sequential activity or downstream publishing behavior.

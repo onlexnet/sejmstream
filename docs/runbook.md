@@ -310,12 +310,15 @@ before operator-authorized intervention through the configured scheduler.
 ## 7. Admin Operations via Telegram
 
 ### Available Commands
+
+Confirmed daily-digest failures retry after 1, 5, 10, and 30 minutes, then 1, 3, 6, and 12 hours, and every 24 hours thereafter until a run succeeds. The authorized `/collect_recover` command does not bypass an owned run; use it for an administratively stopped run or previously exhausted persisted state.
+
 | Command | Description |
 |---------|-------------|
 | `/help` | Show available commands |
 | `/data` | Show current Sejm term info |
 | `/collect` | Trigger immediate data collection |
-| `/collect_recover` | Force `DailyDigestIngestionCoordinatorActor` to start the next daily-digest ingestion run |
+| `/collect_recover` | Request safe recovery for a daily-digest ingestion run |
 | `/publish` | Trigger immediate digest publishing |
 
 ### Authorization

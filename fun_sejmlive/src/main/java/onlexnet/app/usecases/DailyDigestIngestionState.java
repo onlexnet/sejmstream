@@ -6,7 +6,7 @@ import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 
 /**
- * Persisted collection ownership. Attempt zero is the initial run; attempts one through five are replacements.
+ * Persisted collection ownership. Attempt zero is the initial run; positive values are successive replacements.
  */
 @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
 @JsonSubTypes({

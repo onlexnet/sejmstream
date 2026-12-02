@@ -120,11 +120,7 @@ future scheduled starts. Completion/failure notifications carry its instance ID
 and request reconciliation; only a matching terminal runtime observation releases
 ownership. Stale or duplicate observations cannot create extra runs.
 
-A dedicated timer observes runtime status every minute. Confirmed failure schedules
-five possible replacements after 1, 2, 4, 8, and 15 minutes, independent of failure
-text. Completion resets the budget. Failure of replacement five exhausts recovery:
-ordinary timer/HTTP requests cannot restart it; explicit authorized administrator
-recovery is required and never bypasses an existing owner.
+A dedicated timer observes runtime status every minute. Confirmed failure schedules replacements after 1, 5, 10, and 30 minutes, then 1, 3, 6, and 12 hours, then every 24 hours indefinitely, independent of failure text. Completion resets the backoff. Each delayed replacement remains the sole owned run; ordinary timer/HTTP requests cannot create overlapping runs.
 
 Missing/unknown metadata or query failure retains ownership and is reported.
 Administrative termination/cancellation requires explicit recovery. Deployment

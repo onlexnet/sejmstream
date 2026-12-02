@@ -41,9 +41,9 @@ There are no existing main OpenSpec capabilities to modify. The separate naming 
 
 Use an explicitly versioned persisted lifecycle with typed variants:
 
-- `Idle`: no owned orchestration and a fresh retry budget.
-- `Owned`: instance ID, attempt ordinal (0 for original, 1-5 for replacements), source, and scheduled start timestamp.
-- `Exhausted`: failed instance identity and diagnostic context after attempt 5 fails.
+- `Idle`: no owned orchestration and a fresh backoff cycle.
+- `Owned`: instance ID, attempt ordinal (0 for original, positive ordinals for replacements), source, and scheduled start timestamp.
+- `Exhausted`: retained only to deserialize state written by the previous bounded-retry policy; new failures do not enter this state.
 - `RecoveryRequired`: a confirmed administrative terminal outcome, with the stopped instance identity.
 
 Deployment targets fresh coordinator state. Absent state initializes idle; legacy boolean-only records,
@@ -86,8 +86,7 @@ Apply normalized runtime observations as follows:
 | Runtime result | Actor behavior |
 |---|---|
 | Completed | Release matching owner, enter `Idle`, reset retries |
-| Failed, attempt 0-4 | Schedule the next attempt with the corresponding backoff; own its new ID |
-| Failed, attempt 5 | Enter `Exhausted`, report exhaustion, schedule nothing |
+| Failed | Schedule the next attempt with the corresponding backoff; own its new ID |
 | Pending, Running, Suspended, ContinuedAsNew | Retain owner; no replacement |
 | Terminated, Canceled | Release terminal owner into `RecoveryRequired`; require explicit recovery |
 | Missing, unknown, query error | Retain owner; report uncertainty and continue observation |
@@ -96,13 +95,13 @@ No elapsed-time rule infers failure. Completion and failure hints that contradic
 
 Alternative: clearing the lock immediately on signal admits a race between notification delivery and runtime termination.
 
-### 4. Durable bounded backoff, independent of failure text
+### 4. Recurring backoff, independent of failure text
 
-Replacement ordinals 1-5 use delays of 1, 2, 4, 8, and 15 minutes. Measure each delay from the acceptance of the matching confirmed failure. Use the entity's orchestration start options for the future start and persist that exact schedule in `Owned`.
+Replacement ordinals use delays of 1, 5, 10, and 30 minutes, then 1, 3, 6, and 12 hours, followed by 24 hours for every subsequent failure. Measure each delay from the acceptance of the matching confirmed failure. Use the entity's orchestration start options for the future start and persist that exact schedule in `Owned`.
 
 Persist the new ordinal only with successful scheduling in the entity-operation outcome. Do not increment it on hints, stale observations, metadata absence, or duplicate deliveries. On success, clear all retry history. Name and document the retry constants as the agreed recovery contract.
 
-This replaces both timeout-string classification and the old one-hour retry. There are at most six runs in a cycle: the original and five replacements.
+This replaces both timeout-string classification and the old one-hour retry. There is no automatic retry limit; successful completion resets the backoff schedule.
 
 ### 5. Explicit administrative recovery, without an ownership bypass
 

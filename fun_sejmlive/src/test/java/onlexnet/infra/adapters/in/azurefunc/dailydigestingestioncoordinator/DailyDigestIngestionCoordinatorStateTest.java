@@ -57,6 +57,7 @@ class DailyDigestIngestionCoordinatorStateTest {
         return Stream.of(
                 new DailyDigestIngestionState.Idle(),
                 new DailyDigestIngestionState.Owned("run-1", 3, "timer", Instant.parse("2026-10-27T22:00:00Z"), true),
+                new DailyDigestIngestionState.Owned("run-100", 100, "timer", Instant.parse("2026-10-27T22:00:00Z"), false),
                 new DailyDigestIngestionState.Exhausted("run-5"),
                 new DailyDigestIngestionState.RecoveryRequired(
                         DailyDigestIngestionState.Reason.ADMINISTRATIVE_STOP, "run-stopped"),

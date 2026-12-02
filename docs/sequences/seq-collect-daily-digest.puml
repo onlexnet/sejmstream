@@ -110,12 +110,10 @@ observer -> runtime: getInstanceMetadata(owned ID)
 runtime --> observer: runtime status
 observer -> actor: signal runtimeObserved(instance ID, status)
 alt matching Completed
-  actor -> actor: release owner; reset retry budget
-else matching Failed, attempt 0-4
-  actor -> orch: schedule replacement after 1/2/4/8/15 minutes
+  actor -> actor: release owner; reset retry backoff
+else matching Failed
+  actor -> orch: schedule replacement after 1/5/10/30 minutes, then 1/3/6/12 hours, then every 24 hours
   actor -> actor: own replacement immediately, even before start
-else matching Failed, attempt 5
-  actor -> actor: persist Exhausted; require administrator recovery
 else nonterminal, missing, or query error
   actor -> actor: retain ownership; no new run
 end

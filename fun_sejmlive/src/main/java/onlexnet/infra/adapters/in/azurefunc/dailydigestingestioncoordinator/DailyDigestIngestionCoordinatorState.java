@@ -36,7 +36,7 @@ public record DailyDigestIngestionCoordinatorState(int version, DailyDigestInges
         switch (lifecycle) {
             case DailyDigestIngestionState.Owned owned -> {
                 requireIdentity(owned.instanceId());
-                if (owned.attempt() < 0 || owned.attempt() > 5 || owned.scheduledStart() == null
+                if (owned.attempt() < 0 || owned.scheduledStart() == null
                         || owned.source() == null || owned.source().isBlank()) {
                     throw new IllegalArgumentException("Invalid owned coordinator state");
                 }

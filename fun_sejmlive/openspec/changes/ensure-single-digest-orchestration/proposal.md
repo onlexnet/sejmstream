@@ -2,7 +2,7 @@
 
 ## Why
 
-The daily-digest coordinator stores only a running flag, so missing failure signals can block collection indefinitely, while delayed timeout retries and forced recovery can create overlapping runs. Explicit ownership and bounded recovery are needed to keep collection live without sacrificing single-run execution.
+The daily-digest coordinator stores only a running flag, so missing failure signals can block collection indefinitely, while delayed timeout retries and forced recovery can create overlapping runs. Explicit ownership and recurring backoff are needed to keep collection live without sacrificing single-run execution.
 
 ## What Changes
 
@@ -10,8 +10,7 @@ The daily-digest coordinator stores only a running flag, so missing failure sign
 - Correlate completion signals, failure signals, and runtime observations with that identity; ignore stale or duplicate messages.
 - Add a one-minute runtime status check, with scheduling decisions remaining exclusively in the actor.
 - Require terminal runtime confirmation before releasing ownership; missing metadata and query errors never authorize another start.
-- Replace timeout-message matching and the one-hour retry with five automatic replacements delayed by 1, 2, 4, 8, and 15 minutes. Success resets recovery history.
-- Stop automatic recovery after the fifth replacement fails. Timer and ordinary collection requests cannot reset exhaustion; an administrator must explicitly recover.
+- Replace timeout-message matching and the one-hour retry with automatic replacements delayed by 1, 5, 10, and 30 minutes, then 1, 3, 6, and 12 hours, then every 24 hours indefinitely. Success resets the backoff.
 - **BREAKING**: retain the existing recovery command envelope but remove its ability to force an overlapping start.
 - Target fresh coordinator state only. Legacy boolean-only state is unsupported and must be rejected explicitly;
   no migration command, adoption path, or one-time migration setting is included.
@@ -20,7 +19,7 @@ The daily-digest coordinator stores only a running flag, so missing failure sign
 
 ### New Capabilities
 
-- `daily-digest-orchestration-lifecycle`: Single-instance ownership, correlated terminal-state reconciliation, and bounded failure recovery for daily-digest collection.
+- `daily-digest-orchestration-lifecycle`: Single-instance ownership, correlated terminal-state reconciliation, and recurring failure recovery for daily-digest collection.
 
 ### Modified Capabilities
 

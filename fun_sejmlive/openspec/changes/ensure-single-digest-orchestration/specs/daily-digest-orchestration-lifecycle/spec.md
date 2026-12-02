@@ -47,7 +47,7 @@ The system SHALL correlate notifications and runtime observations with the curre
 #### Scenario: Failure is reported more than once
 
 - **WHEN** duplicate matching failure observations or signals are delivered
-- **THEN** at most one replacement is scheduled for that failed instance and the retry budget is consumed only once
+- **THEN** at most one replacement is scheduled for that failed instance and retry progress advances only once
 
 ### Requirement: One-minute runtime observation
 
@@ -56,7 +56,7 @@ The system SHALL schedule a runtime status check every minute for the owned inst
 #### Scenario: Failure notification never arrives
 
 - **WHEN** an owned instance reaches failed runtime status without delivering its failure notification
-- **THEN** a subsequent one-minute status check reports its failure and enables the bounded recovery policy
+- **THEN** a subsequent one-minute status check reports its failure and enables recurring recovery
 
 #### Scenario: Completion notification never arrives
 
@@ -68,9 +68,9 @@ The system SHALL schedule a runtime status check every minute for the owned inst
 - **WHEN** the owned instance is pending, running, suspended, transitioning, absent from metadata, or unqueryable
 - **THEN** the system retains ownership, does not schedule another loading orchestration, and continues subsequent checks
 
-### Requirement: Bounded automatic failure recovery
+### Requirement: Recurring automatic failure recovery
 
-After confirmed runtime failure, the system SHALL automatically schedule up to five replacement orchestrations, delayed respectively by 1, 2, 4, 8, and 15 minutes from each failure's acceptance. Retry progress and scheduled ownership MUST survive restarts. Recovery SHALL apply regardless of the failure message, and success SHALL reset retry progress.
+After confirmed runtime failure, the system SHALL automatically schedule a replacement after 1, 5, 10, and 30 minutes, then 1, 3, 6, and 12 hours, then every 24 hours indefinitely. Retry progress and scheduled ownership MUST survive restarts. Recovery SHALL apply regardless of the failure message, and success SHALL reset the backoff schedule.
 
 #### Scenario: Initial orchestration fails
 
@@ -79,8 +79,8 @@ After confirmed runtime failure, the system SHALL automatically schedule up to f
 
 #### Scenario: Replacements repeatedly fail
 
-- **WHEN** the first through fourth replacement orchestrations each fail
-- **THEN** their successors are scheduled after delays of 2, 4, 8, and 15 minutes respectively
+- **WHEN** the initial and replacement orchestrations fail repeatedly
+- **THEN** replacements follow the configured progressive delays and continue every 24 hours after the 12-hour delay
 
 #### Scenario: Host restarts during backoff
 
@@ -92,24 +92,6 @@ After confirmed runtime failure, the system SHALL automatically schedule up to f
 - **WHEN** a replacement is confirmed successfully completed
 - **THEN** ownership is released, retry progress is reset, and no further replacement is automatically scheduled
 
-### Requirement: Retry exhaustion requires explicit recovery
-
-If the fifth replacement fails, the system SHALL stop automatic starts, durably record exhaustion, and report it operationally. Ordinary timer and HTTP collection requests MUST NOT reset exhaustion. An authorized explicit administrator recovery SHALL start a fresh cycle only when no nonterminal instance remains owned.
-
-#### Scenario: Sixth total run fails
-
-- **WHEN** the fifth replacement after the original run is confirmed failed
-- **THEN** no sixth replacement is scheduled and exhaustion is retained across restarts
-
-#### Scenario: Collection timer fires after exhaustion
-
-- **WHEN** a timer or ordinary HTTP collection request arrives after exhaustion
-- **THEN** no orchestration is started and exhaustion remains in effect
-
-#### Scenario: Administrator recovers an exhausted cycle
-
-- **WHEN** an authorized administrator explicitly requests recovery after exhaustion with no nonterminal owner
-- **THEN** the system clears exhaustion and starts one new initial run with a fresh five-replacement budget
 
 ### Requirement: Manual recovery preserves single ownership
 

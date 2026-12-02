@@ -8,11 +8,10 @@ import java.util.List;
  */
 public final class DailyDigestIngestionCoordinatorDecider {
 
-    // Five replacements bound automatic recovery to six total runs per cycle (ADR-010).
-    public static final int MAX_REPLACEMENTS = 5;
     private static final List<Duration> RETRY_DELAYS = List.of(
-            Duration.ofMinutes(1), Duration.ofMinutes(2), Duration.ofMinutes(4),
-            Duration.ofMinutes(8), Duration.ofMinutes(15));
+            Duration.ofMinutes(1), Duration.ofMinutes(5), Duration.ofMinutes(10), Duration.ofMinutes(30),
+            Duration.ofHours(1), Duration.ofHours(3), Duration.ofHours(6), Duration.ofHours(12),
+            Duration.ofHours(24));
 
     public Decision decide(DailyDigestIngestionState state, Command command) {
         return switch (command) {
@@ -49,9 +48,8 @@ public final class DailyDigestIngestionCoordinatorDecider {
         }
         return switch (observation.status()) {
             case COMPLETED -> unchanged(new DailyDigestIngestionState.Idle());
-            case FAILED -> owned.attempt() == MAX_REPLACEMENTS
-                    ? unchanged(new DailyDigestIngestionState.Exhausted(owned.instanceId()))
-                    : start(state, owned.source(), owned.attempt() + 1, RETRY_DELAYS.get(owned.attempt()));
+            case FAILED -> start(state, owned.source(), owned.attempt() + 1,
+                    RETRY_DELAYS.get(Math.min(owned.attempt(), RETRY_DELAYS.size() - 1)));
             case TERMINATED, CANCELED -> unchanged(new DailyDigestIngestionState.RecoveryRequired(
                     DailyDigestIngestionState.Reason.ADMINISTRATIVE_STOP, owned.instanceId()));
             case PENDING, RUNNING, SUSPENDED, CONTINUED_AS_NEW -> unchanged(state);

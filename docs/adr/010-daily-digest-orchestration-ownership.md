@@ -20,9 +20,7 @@ Unconditional manual recovery can overlap collection runs.
   runtime confirmation. Ignore stale IDs and apply each terminal outcome once.
 - A separate timer checks the owned instance every minute and signals observations.
   Only the actor schedules loading orchestrations. No monitor orchestration is added.
-- Confirmed completion resets recovery. Confirmed failure schedules replacements
-  after 1, 2, 4, 8, and 15 minutes. After the fifth replacement fails, stop until an
-  administrator explicitly recovers. Ordinary timer/HTTP requests cannot reset this.
+- Confirmed completion resets recovery. Confirmed failures schedule replacements after 1, 5, 10, and 30 minutes, then 1, 3, 6, and 12 hours, then every 24 hours indefinitely. There is no automatic retry exhaustion.
 - Unknown, missing, suspended, pending, running, or unqueryable status never
   authorizes another run. Administrative termination/cancellation requires recovery.
 - Retain the `forceStartNext` command envelope but remove its ownership bypass.
@@ -32,7 +30,7 @@ Unconditional manual recovery can overlap collection runs.
 
 ## Consequences
 
-Collection remains serialized even during delayed retries and lost notifications.
+Collection remains serialized even during delayed retries and lost notifications. Persistent failures continue to trigger one owned replacement per backoff interval until a run succeeds or is administratively terminated.
 Checks are best effort: host outages extend recovery beyond the one-minute interval.
 Do not purge owned-instance metadata or start/resurrect loading instances outside
 the coordinator. Runtime termination does not guarantee cancellation of activities.
