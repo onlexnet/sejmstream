@@ -47,8 +47,8 @@ jobs:
         with:
           terraform_version: '1.17.0'
 
-      - name: Check Foundry Terraform formatting
-        run: terraform fmt -check infra/foundry-agent.tf infra/tests/foundry-agent.tftest.hcl
+      - name: Check Terraform formatting
+        run: terraform fmt -check -recursive infra
 
       - name: Initialize Terraform without remote state
         run: terraform -chdir=infra init -backend=false -input=false -lockfile=readonly
@@ -56,12 +56,28 @@ jobs:
       - name: Validate Terraform
         run: terraform -chdir=infra validate -no-color
 
-      - name: Test Foundry infrastructure without Azure
-        run: terraform -chdir=infra test -filter=tests/foundry-agent.tftest.hcl -no-color
+      - name: Test infrastructure without Azure
+        run: terraform -chdir=infra test -no-color
+
+  validate-terraform-minimum:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.8.0'
+
+      # The tests use mock features introduced after Terraform 1.8.
+      - name: Initialize without remote state or newer test syntax
+        run: terraform -chdir=infra init -backend=false -input=false -lockfile=readonly -test-directory=.no-tests
+
+      - name: Validate configuration
+        run: terraform -chdir=infra validate -no-tests -no-color
 
   deploy:
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    needs: validate
+    needs: [validate, validate-terraform-minimum]
     runs-on: ubuntu-latest
     environment: prod
     permissions:

@@ -75,7 +75,7 @@ class ModelTests(unittest.TestCase):
             request = Mock(headers={})
             model.client.responses.parse.side_effect = BadRequestError(
                 "secret document",
-                response=Mock(request=request),
+                response=Mock(request=request, status_code=400, headers={}, history=[], next_request=None),
                 body=body,
             )
             with self.subTest(body=body), self.assertRaises(ModelError) as caught:
