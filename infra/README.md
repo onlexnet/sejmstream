@@ -153,6 +153,19 @@ For collect-orchestrator queue publishing, the Function App app settings include
 
 No additional RBAC role assignments are required for runtime queue access. Existing role assignment `azurerm_role_assignment.function_storage_queue_data_contributor` grants the Function App managed identity `Storage Queue Data Contributor` on the storage account scope, which covers read/write/dequeue operations on both publish queues.
 
+## City extractor Function App resources
+
+`infra/cityextractor.tf` provisions the HTTP service in [`fun_cityextractor/`](../fun_cityextractor/README.md). It is additive and does not change `fun_sejmlive` resources:
+
+- A dedicated `FC1` plan (`sejmstr-dev-cityx-plan-flex`); a Flex Consumption plan hosts one app.
+- A dedicated host storage account with a `function-deploy` container. Host storage uses the same connection-string workaround as `fun_sejmlive` (see the TODO in `main.tf`), plus the same blob, queue and table role assignments for the app identity and blob access for the deployer.
+- A Python 3.13 Flex Consumption Function App with a system-assigned identity, `https_only`, 2048 MB instances and `maximum_instance_count` from `cityextractor_maximum_instance_count` (default 10). App settings point `CITY_MODEL_ENDPOINT` and `CITY_MODEL_DEPLOYMENT` at the Entra-only `foundry_agent` account and its `sejm-analyst-model` deployment, set `CITY_MODEL_CREDENTIAL=managed_identity` and `CITY_REGISTRY_PATH`, and reuse the shared Application Insights component.
+- `Cognitive Services OpenAI User` for the app identity on the `foundry_agent` account. There are no model API keys; the key-based `foundry_location` account is not used.
+- A generated function key: `random_password` is stored as Key Vault secret `cityextractor-function-key` and registered as the host key `default-client` through `azapi_resource_action`. Registration needs the Functions host to be running; if the first apply races app creation, apply again. To rotate, replace the password (`terraform apply -replace=random_password.cityextractor_function_key`).
+- GitHub environment secret `CITYEXTRACTOR_FUNCTIONAPP_NAME` and variable `CITYEXTRACTOR_HOSTNAME` for each deployment environment, used by `fun_cityextractor-ci.yml`.
+
+Cost: the plan, storage and idle app cost little, but every `POST /api/extract` is billable model inference on the `foundry_agent` deployment, and it shares that deployment's quota with the agent smoke test and the acceptance workflow. The instance cap and the deployment's tokens-per-minute quota bound spend if the function key leaks. Health checks and deployment never call the model.
+
 ## Phase 1 baseline confirmation
 
 The current hosting baseline has been verified against the repo state and matches the existing `fun_sejmlive` runtime contract:
@@ -199,6 +212,10 @@ Use these outputs to discover the deployed Function infrastructure without expos
 - `interpellation_publish_dead_letter_queue_url`
 - `collect_orchestrator_queue_name`
 - `collect_orchestrator_queue_url`
+- `cityextractor_function_app_name`
+- `cityextractor_function_app_hostname`
+- `cityextractor_function_app_principal_id`
+- `cityextractor_function_key_secret_versionless_id` (Key Vault secret ID, not the key)
 
 Example:
 

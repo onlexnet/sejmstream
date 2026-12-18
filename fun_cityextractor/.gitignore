@@ -1,0 +1,7 @@
+.venv/
+.data/
+__pycache__/
+*.py[cod]
+registry/*.sqlite
+.python_packages/
+local.settings.json

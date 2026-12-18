@@ -1,0 +1,18 @@
+{
+  "registry_as_of": "2026-01-01",
+  "snapshot_id": "b4832deeec43742d04aa5d25a287b6b07cfa12c3bff6b6eee6b853f603f4e582",
+  "sources": {
+    "SIMC": {
+      "archive": "sources/2026-01-01/SIMC.zip",
+      "sha256": "68ee0b064c2950438c100e2456d435769280a6f2af34aac90086d1f03252398e"
+    },
+    "TERC": {
+      "archive": "sources/2026-01-01/TERC.zip",
+      "sha256": "4180da217fcfb31a257bd9eaf98b1996c37f92b4d9b8357748c3decd6573a0e3"
+    },
+    "WMRODZ": {
+      "archive": "sources/2026-01-01/WMRODZ.zip",
+      "sha256": "51192b594aa387f98e547450e5ff959d6a4bcc3d06eeadf14bdc69142d6002f4"
+    }
+  }
+}
