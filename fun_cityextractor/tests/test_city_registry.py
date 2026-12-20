@@ -2,6 +2,7 @@ import json
 import sqlite3
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
 
@@ -19,6 +20,20 @@ def fixture_snapshot(output: Path) -> dict:
 
 
 class RegistryTests(unittest.TestCase):
+    def test_registry_is_confined_to_the_thread_that_opened_it(self):
+        # Callers that serve requests on a thread pool must open one Registry per thread
+        # (design D3); a shared instance fails explicitly instead of returning results.
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "registry.sqlite"
+            fixture_snapshot(path)
+            with Registry(path) as registry:
+                self.assertEqual(len(registry.search("Opole")), 4)
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    elsewhere = pool.submit(registry.search, "Opole")
+                    with self.assertRaises(RegistryError):
+                        elsewhere.result(timeout=10)
+                self.assertEqual(len(registry.search("Opole")), 4)
+
     def test_import_preserves_official_names_identifiers_and_all_candidates(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "registry.sqlite"

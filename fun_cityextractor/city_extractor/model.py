@@ -5,6 +5,7 @@ import math
 from collections.abc import Callable
 from pathlib import Path
 
+from azure.core.credentials import TokenCredential
 from azure.core.exceptions import AzureError
 from azure.identity import AzureCliCredential, get_bearer_token_provider
 from openai import BadRequestError, OpenAI, OpenAIError
@@ -42,17 +43,31 @@ def definition_hashes() -> dict[str, str]:
     }
 
 
+CredentialFactory = Callable[[Limits], TokenCredential]
+
+
+def azure_cli_credential(limits: Limits) -> TokenCredential:
+    """Default identity for local CLI and acceptance runs: the signed-in Azure CLI user."""
+    return AzureCliCredential(process_timeout=limits.timeout_seconds)
+
+
 class ModelSession:
-    def __init__(self, config: ModelConfig, limits: Limits = Limits()):
+    def __init__(
+        self,
+        config: ModelConfig,
+        limits: Limits = Limits(),
+        credential_factory: CredentialFactory = azure_cli_credential,
+    ):
         self.config = config
         self.limits = limits
+        self.credential_factory = credential_factory
         self.calls: list[dict] = []
         self.client = None
         self.credential = None
         self.before_request: Callable[[], None] | None = None
 
     def __enter__(self) -> "ModelSession":
-        self.credential = AzureCliCredential(process_timeout=self.limits.timeout_seconds)
+        self.credential = self.credential_factory(self.limits)
         try:
             provider = get_bearer_token_provider(
                 self.credential, "https://cognitiveservices.azure.com/.default"

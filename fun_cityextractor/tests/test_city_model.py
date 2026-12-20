@@ -105,6 +105,47 @@ class ModelTests(unittest.TestCase):
             self.assertEqual(client.call_args.kwargs["max_retries"], 0)
             self.assertEqual(client.call_args.kwargs["timeout"], 60)
 
+    def test_default_credential_is_azure_cli_with_request_timeout(self):
+        with (
+            patch("city_extractor.model.AzureCliCredential") as credential,
+            patch("city_extractor.model.get_bearer_token_provider") as provider,
+            patch("city_extractor.model.OpenAI"),
+        ):
+            with ModelSession(CONFIG, Limits(timeout_seconds=45)):
+                pass
+            credential.assert_called_once_with(process_timeout=45)
+            self.assertIs(provider.call_args.args[0], credential.return_value)
+            credential.return_value.close.assert_called_once()
+
+    def test_injected_credential_factory_is_used_and_closed(self):
+        injected = Mock()
+        factory = Mock(return_value=injected)
+        limits = Limits(timeout_seconds=30)
+        with (
+            patch("city_extractor.model.AzureCliCredential") as cli_credential,
+            patch("city_extractor.model.get_bearer_token_provider") as provider,
+            patch("city_extractor.model.OpenAI"),
+        ):
+            with ModelSession(CONFIG, limits, credential_factory=factory):
+                injected.close.assert_not_called()
+            factory.assert_called_once_with(limits)
+            self.assertIs(provider.call_args.args[0], injected)
+            cli_credential.assert_not_called()
+            injected.close.assert_called_once()
+
+    def test_injected_credential_is_closed_when_authentication_fails(self):
+        injected = Mock()
+        with (
+            patch("city_extractor.model.get_bearer_token_provider") as provider,
+            patch("city_extractor.model.OpenAI") as client,
+        ):
+            provider.return_value.side_effect = ClientAuthenticationError("token")
+            with self.assertRaises(ModelError):
+                with ModelSession(CONFIG, credential_factory=lambda limits: injected):
+                    self.fail("Authentication should fail.")
+            injected.close.assert_called_once()
+            client.assert_not_called()
+
     def test_pacing_spaces_requests_without_retrying_them(self):
         pacer = RequestPacer(5)
         with (

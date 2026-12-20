@@ -1,5 +1,7 @@
 # Proposal
 
+> **Deferred.** This change is on hold until `promote-city-extractor-function` is complete. That change exposes the extractor as an HTTP Function where every request must finish well within the 230-second HTTP front-end limit (`functionTimeout` 4 minutes). Before implementing, revisit the retry bounds, total elapsed time per logical call, and whether throttling should be reported to HTTP callers as retryable instead of being retried in the service.
+
 ## Why
 
 The acceptance workflow waits 20 seconds between every request even when Azure has available capacity. Replace this unconditional delay with explicit, bounded HTTP 429 recovery so successful sequential requests proceed immediately without concealing semantic failures.

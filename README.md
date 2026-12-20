@@ -7,6 +7,12 @@ The [Foundry example](foundry/README.md) includes a document-analysis
 prompt agent, Terraform infrastructure, and an automatic GitHub Actions
 deployment with OIDC authentication and a smoke test.
 
+## City-to-SIMC extractor
+
+The [city extractor](fun_cityextractor/README.md) identifies Polish cities in
+document text and resolves them to official GUS SIMC identifiers, with a local
+CLI and a live acceptance suite.
+
 ## Operational notes
 
 - Hourly collection runs through a durable orchestrator.

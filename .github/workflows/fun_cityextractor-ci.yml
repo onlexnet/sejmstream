@@ -1,0 +1,167 @@
+name: fun_cityextractor CI
+
+'on':
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'fun_cityextractor/**'
+      - '.github/workflows/fun_cityextractor-ci.yml'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'fun_cityextractor/**'
+      - '.github/workflows/fun_cityextractor-ci.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: fun_cityextractor
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: fun_cityextractor/requirements.txt
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+        env:
+          PYTHONPATH: .
+
+      - name: Build and verify pinned registry
+        run: python -m scripts.build_registry
+
+      - name: Install runtime packages for Linux x64
+        run: python -m pip install --target .python_packages/lib/site-packages -r requirements.txt
+
+      - name: Assemble Functions package
+        run: |
+          rm -rf ../fun_cityextractor-package
+          mkdir -p ../fun_cityextractor-package/registry
+          cp -R function_app.py host.json requirements.txt city_extractor .python_packages \
+            ../fun_cityextractor-package/
+          cp registry/teryt.sqlite registry/manifest.json registry/provenance.md \
+            ../fun_cityextractor-package/registry/
+          find ../fun_cityextractor-package -name '__pycache__' -type d -prune -exec rm -rf {} +
+          for required in function_app.py host.json registry/teryt.sqlite \
+              .python_packages/lib/site-packages/azure/functions; do
+            test -e "../fun_cityextractor-package/$required" || { echo "::error::Missing $required"; exit 1; }
+          done
+          for excluded in tests acceptance openspec scripts registry/sources .data local.settings.json; do
+            test ! -e "../fun_cityextractor-package/$excluded" || { echo "::error::Unexpected $excluded"; exit 1; }
+          done
+
+      - name: Upload Functions package
+        uses: actions/upload-artifact@v5
+        with:
+          name: fun_cityextractor-package
+          path: fun_cityextractor-package
+          include-hidden-files: true
+          if-no-files-found: error
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: build
+    runs-on: ubuntu-latest
+    environment: prod
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      FUNCTIONAPP_NAME: ${{ secrets.CITYEXTRACTOR_FUNCTIONAPP_NAME }}
+      CITYEXTRACTOR_HOSTNAME: ${{ vars.CITYEXTRACTOR_HOSTNAME }}
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: fun_cityextractor/registry/manifest.json
+          sparse-checkout-cone-mode: false
+
+      - name: Check deployment configuration
+        run: |
+          if [[ -z "$FUNCTIONAPP_NAME" || -z "$CITYEXTRACTOR_HOSTNAME" ]]; then
+            echo "::error::Apply infra/ to publish CITYEXTRACTOR_FUNCTIONAPP_NAME and CITYEXTRACTOR_HOSTNAME in the prod environment."
+            exit 1
+          fi
+
+      - name: Download Functions package
+        uses: actions/download-artifact@v4
+        with:
+          name: fun_cityextractor-package
+          path: fun_cityextractor-package
+
+      - name: Azure login with OIDC
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Deploy package to Azure Functions
+        uses: Azure/functions-action@v1
+        with:
+          app-name: ${{ env.FUNCTIONAPP_NAME }}
+          package: fun_cityextractor-package
+          sku: flexconsumption
+          remote-build: false
+
+      # Non-billable: health opens the registry only, and the keyless call is rejected before
+      # any processing. No model inference runs during deployment.
+      - name: Verify deployment without inference
+        run: |
+          expected="$(jq -r .snapshot_id fun_cityextractor/registry/manifest.json)"
+          group="$(az functionapp list --query "[?name=='$FUNCTIONAPP_NAME'].resourceGroup | [0]" -o tsv)"
+          key="$(az functionapp keys list --name "$FUNCTIONAPP_NAME" --resource-group "$group" \
+            --query 'functionKeys."default-client"' -o tsv)"
+          if [[ -z "$key" ]]; then
+            echo "::error::Host key default-client not found; apply infra/ first."
+            exit 1
+          fi
+          echo "::add-mask::$key"
+
+          body=""
+          for attempt in $(seq 1 20); do
+            status="$(curl -s -o health.json -w '%{http_code}' -H "x-functions-key: $key" \
+              "https://$CITYEXTRACTOR_HOSTNAME/api/health" || true)"
+            if [[ "$status" == "200" ]]; then
+              body="$(cat health.json)"
+              break
+            fi
+            echo "Health attempt $attempt returned $status; waiting for warm-up."
+            sleep 15
+          done
+          if [[ -z "$body" ]]; then
+            echo "::error::GET /api/health did not return 200."
+            exit 1
+          fi
+          echo "$body"
+          served="$(jq -r .snapshot_id <<< "$body")"
+          if [[ "$served" != "$expected" ]]; then
+            echo "::error::Served snapshot $served does not match manifest $expected."
+            exit 1
+          fi
+
+          keyless="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' \
+            -d '{"text": "Opole"}' "https://$CITYEXTRACTOR_HOSTNAME/api/extract")"
+          if [[ "$keyless" != "401" ]]; then
+            echo "::error::Keyless POST /api/extract returned $keyless, expected 401."
+            exit 1
+          fi
