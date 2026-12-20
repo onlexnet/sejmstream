@@ -38,7 +38,10 @@
     5432
   ],
   "remoteEnv": {
-    "AZURE_SUBSCRIPTION_NAME": "${localEnv:AZURE_SUBSCRIPTION_NAME}"
+    "AZURE_SUBSCRIPTION_NAME": "${localEnv:AZURE_SUBSCRIPTION_NAME}",
+    // GitHub fine-grained PAT used by Claude Code's GitHub MCP server (see /.mcp.json).
+    // Set it on the host, not in the repo; the value never leaves the host environment otherwise.
+    "GITHUB_TOKEN_SEJMSTREAM_CLAUDE": "${localEnv:GITHUB_TOKEN_SEJMSTREAM_CLAUDE}"
   },
   "customizations": {
     "vscode": {
